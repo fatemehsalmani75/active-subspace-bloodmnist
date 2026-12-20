@@ -215,3 +215,56 @@ def spectral_finetune(model, loader, beta, mode="lambda1", epochs=5, lr=0.005, f
     _sync(device)
     model.eval()
     return model, time.time() - t0
+
+
+# ---------- Phase 6: gradient penalty at shifted points ----------
+#
+# R = mean_i ||grad_x loss(x_i + d_i)||^2, the trace penalty of Phase 2 evaluated after moving x_i:
+#   shift "active": d_i = +-radius * u, u the top eigenvector of the clean batch covariance,
+#                   tracked by one power-iteration step per batch (sign random per image);
+#   shift "random": d_i = radius * z_i, z_i uniform on the unit sphere (same norm, no preferred direction);
+#   shift "none":   d_i = 0, i.e. spectral_finetune(mode="trace").
+# The classification loss is computed on clean images only in all three cases, so no model is trained
+# on the labels of perturbed images: the three differ only in where the gradient is penalized.
+
+def shifted_penalty_finetune(model, loader, beta, radius, shift="active", epochs=5, lr=0.005, frac=0.5,
+                             device="cpu", log=print, seed=0):
+    assert shift in ("active", "random", "none")
+    model.to(device)
+    opt, sched = _optimizer(model, lr, epochs * len(loader))
+    g_ = torch.Generator().manual_seed(seed)
+    u = None
+    _sync(device); t0 = time.time()
+    for ep in range(epochs):
+        run_ce, run_r, n = 0.0, 0.0, 0
+        for x, y in loader:
+            x, y = x.to(device), y.to(device)
+            m = max(1, int(len(x) * frac))
+            xp, yp = x[:m], y[:m]
+            if shift == "active":
+                model.eval()                       # direction as measured at test time
+                xc = xp.clone().requires_grad_(True)
+                g = torch.autograd.grad(F.cross_entropy(model(xc), yp, reduction="sum"), xc)[0].flatten(1)
+                if u is None:
+                    u = torch.randn(g.shape[1], generator=g_).to(g)
+                u = g.T @ (g @ u)
+                u = u / u.norm().clamp_min(1e-12)
+                sign = torch.randint(0, 2, (m,), generator=g_).float().mul(2).sub(1).to(device)
+                d = radius * sign.view(-1, 1, 1, 1) * u.view(1, *x.shape[1:])
+            elif shift == "random":
+                z = torch.randn(xp.shape, generator=g_).to(device)
+                d = radius * z / z.flatten(1).norm(dim=1).view(-1, 1, 1, 1)
+            else:
+                d = torch.zeros_like(xp)
+            model.train()
+            xs = (xp + d).clamp(X_MIN, X_MAX).detach().requires_grad_(True)
+            gs = torch.autograd.grad(F.cross_entropy(model(xs), yp, reduction="sum"), xs, create_graph=True)[0]
+            R = gs.flatten(1).pow(2).sum(1).mean()
+            ce = F.cross_entropy(model(x), y)
+            loss = ce + beta * R
+            opt.zero_grad(); loss.backward(); opt.step(); sched.step()
+            run_ce += ce.item() * len(x); run_r += R.item() * len(x); n += len(x)
+        log(f"epoch {ep + 1}/{epochs}  ce {run_ce / n:.4f}  penalty ({shift}) {run_r / n:.4f}")
+    _sync(device)
+    model.eval()
+    return model, time.time() - t0

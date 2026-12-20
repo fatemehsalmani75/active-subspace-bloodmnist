@@ -1,6 +1,6 @@
-# MedMNIST v2 datasets (CC BY 4.0), downloaded by the medmnist package at runtime.
+# MedMNIST v2 datasets (CC BY 4.0, except DermaMNIST: CC BY-NC 4.0), downloaded by the medmnist package at runtime.
 # BloodMNIST is the default; Phase 3 also uses DermaMNIST and PathMNIST, Phase 5 OrganAMNIST
-# (grayscale, loaded as 3 identical channels so the same networks apply).
+# and Phase 6 OCTMNIST (both grayscale, loaded as 3 identical channels so the same networks apply).
 
 import torch
 from torch.utils.data import DataLoader, Subset
@@ -9,7 +9,7 @@ MEAN = (0.5, 0.5, 0.5)
 STD = (0.5, 0.5, 0.5)
 X_MIN, X_MAX = -1.0, 1.0   # range of normalized images
 NUM_CLASSES = 8          # BloodMNIST
-CLASSES = {"bloodmnist": 8, "dermamnist": 7, "pathmnist": 9, "organamnist": 11}
+CLASSES = {"bloodmnist": 8, "dermamnist": 7, "pathmnist": 9, "organamnist": 11, "octmnist": 4}
 
 
 def _label(y):

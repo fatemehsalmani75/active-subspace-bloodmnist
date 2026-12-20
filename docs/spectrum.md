@@ -215,14 +215,19 @@ Decision ([`results/phase5_decision.txt`](../results/phase5_decision.txt)): **co
 - **C1 met (3/3).** In every group, adversarially trained models have lower amplification. Pooled one-sided
   Mann–Whitney over 24 models: p = 0.014.
 - **C2 met (3/3).** The shifted $\lambda_1$ reaches ρ ≥ 0.7 and beats the clean $\lambda_1$ in every group.
-- **Random-shift control.** A shift of the same norm in a random direction leaves $\lambda_1$ unchanged
-  (median ×1.02).
+- **Random-shift control.** A shift of the same norm in a random direction leaves $\lambda_1$ almost unchanged in
+  most models (median ×1.02), but not in all: it rises ×10.2 for the OrganAMNIST VGG-19 base model, ×3.5 for the
+  ResNet-18 base model and ×1.9 for ResNet-18 with trace β = 0.1. Along the active direction the same models rise
+  ×44.9, ×21.1 and ×4.8.
 
 ![phase 5](../figures/phase5_confirmatory.png)
 
 Caveats:
 
-- The groups are small (6, 6 and 12 models).
+- The groups are small (6, 6 and 12 models). With n = 6, ρ = 0.83 is not significant on its own (exact two-sided
+  p = 0.058).
+- The 12 BloodMNIST models are not fully independent evidence: the Phase 2 counterexample that motivated the
+  hypothesis comes from them. Only OrganAMNIST is new data.
 - Strong penalties without adversarial training also have a low A, but they pay for it in accuracy (for example,
   $\lambda_1$, β = 10: A = 1.3 at 48% clean accuracy).
 - UAP fine-tuning did not make the model robust (54% fooled), and its A stayed high (×23). This fits the mechanism,
@@ -235,3 +240,23 @@ training removes it, and the shifted $\lambda_1$ predicts universal fooling acro
 including on held-out models.
 
 Data: [`results/phase5_models.csv`](../results/phase5_models.csv), [`results/phase5_groups.csv`](../results/phase5_groups.csv).
+
+## Re-analysis across all phases (retrospective)
+
+Not pre-registered; it uses the measurements above and no new model. A *group* is one dataset and architecture
+(BloodMNIST VGG-19 counts twice, for two separate sets of training runs); DermaMNIST VGG-19 is excluded as before.
+Mean within-group Spearman ρ with fooling:
+
+| attack | groups / models | clean $\lambda_1$ | random shift | active shift | active beats clean | exact sign-flip p |
+|---|---|---|---|---|---|---|
+| AS | 8 / 54 | 0.60 | 0.62 | **0.75** | 7 wins, 1 tie, 0 losses | 0.008 |
+| SGD-UAP | 7 / 42 | 0.54 | 0.58 | **0.75** | 6 wins, 1 tie, 0 losses | 0.016 |
+| UAP (DeepFool) | 6 / 42 | 0.60 | 0.59 | **0.71** | 4 wins, 1 tie, 1 loss | 0.094 |
+
+SGD-UAP never uses $u_1$ or the covariance, so the result is not an artefact of testing with the AS attack. On OrganAMNIST
+alone, the random shift does about as well as the active one (AS 0.86 vs 0.89, SGD-UAP 0.83 vs 0.83), so whether the
+*direction* matters there is open. Data: [`results/reanalysis_tests.csv`](../results/reanalysis_tests.csv).
+
+## Phase 6: replication and intervention
+
+The protocol was committed before the run: [`phase6_protocol.md`](phase6_protocol.md). Results will be added here.

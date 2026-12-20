@@ -99,7 +99,7 @@ The AS perturbation is concentrated in the center of the image, where the cell i
 | Does adversarial fine-tuning with AS perturbations help? | Yes (AS fooling 66% → 19%), and it transfers to UAP. It matches UAT, but PGD-AT is stronger. | [docs/defense.md §5–6](docs/defense.md#5-adversarial-fine-tuning-with-the-as-attack-works) |
 | Does the top eigenvalue $\lambda_1$ predict universal vulnerability? | Not beyond the overall gradient size; the pre-registered hypothesis is rejected. | [docs/spectrum.md](docs/spectrum.md) |
 | Do the results hold on DermaMNIST and PathMNIST, and with ResNet-18? | Partly: the AS attack beats UAP in all 18 runs and is the most stable attack, but it does not beat SGD-UAP; no spectral quantity predicts vulnerability; UAT and PGD-AT stay the best defenses. | [docs/spectrum.md, Phase 3](docs/spectrum.md#phase-3-do-the-results-hold-on-other-datasets-and-architectures) |
-| What does explain universal vulnerability? | How much the input-gradient sensitivity grows along the top active direction: λ1 measured at x ± δu1 predicts universal fooling, and adversarial training removes this growth while gradient penalties do not. Pre-registered and confirmed on held-out models (OrganAMNIST + 12 earlier models). | [docs/spectrum.md, Phases 4–5](docs/spectrum.md#phase-5-confirmatory-test-on-models-not-seen-before) |
+| What does explain universal vulnerability? | How much the input-gradient sensitivity grows along the top active direction: λ1 measured at x ± δu1 predicts universal fooling, and adversarial training removes this growth while gradient penalties do not. The pre-registered Phase 5 rule was met on OrganAMNIST and on 12 earlier models; the groups are small, and Phase 6 repeats the test on 60 new models. | [docs/spectrum.md, Phases 4–5](docs/spectrum.md#phase-5-confirmatory-test-on-models-not-seen-before) |
 
 ## Notebooks
 
@@ -116,6 +116,7 @@ All notebooks run on a free Colab T4 GPU and save checkpoints to Google Drive.
 | [`phase3_multi_dataset`](notebooks/phase3_multi_dataset.ipynb) | three datasets × two architectures: attack strength, defenses, gradient-size predictor |
 | [`phase4_shifted_spectrum`](notebooks/phase4_shifted_spectrum.ipynb) | spectrum after moving along the active direction vs universal fooling (36 models) |
 | [`phase5_confirmatory`](notebooks/phase5_confirmatory.ipynb) | confirmatory test of the Phase 4 amplification on held-out models (OrganAMNIST + Phases 1–2) |
+| [`phase6_replication_intervention`](notebooks/phase6_replication_intervention.ipynb) | replication on 60 new models (OrganAMNIST, OCTMNIST) and an intervention on the amplification; [protocol](docs/phase6_protocol.md) |
 
 ## Run it locally
 
@@ -137,7 +138,7 @@ BloodMNIST is downloaded automatically by the `medmnist` package.
 
 ```
 asnet/
-  data.py             MedMNIST loaders (BloodMNIST, DermaMNIST, PathMNIST)
+  data.py             MedMNIST loaders (BloodMNIST, DermaMNIST, PathMNIST, OrganAMNIST, OCTMNIST)
   models.py           VGG-19, ResNet-18 and a small CNN, written so they can be cut after any layer
   active_subspace.py  gradient covariance, frequent-directions sketch, choice of r
   pce.py              Hermite polynomial chaos layer, least-squares fit
@@ -150,7 +151,7 @@ asnet/
   uap_baseline.py     UAP (through the Adversarial Robustness Toolbox) and SGD-UAP baselines
 scripts/              train / compress / attack from the command line
 notebooks/            Colab notebooks (table above)
-results/              CSV tables of Phase 1 and Phase 2
+results/              CSV tables of all phases
 docs/                 detailed write-ups of the extension experiments
 tests/                smoke tests on random data
 ```
@@ -196,7 +197,7 @@ repositories (they have no license).
 - K. He, X. Zhang, S. Ren, J. Sun. Deep Residual Learning for Image Recognition. CVPR 2016.
 - A. S. Ross, F. Doshi-Velez. Improving the Adversarial Robustness and Interpretability of Deep Neural Networks by
   Regularizing their Input Gradients. AAAI 2018. (The trace penalty is this input-gradient regularization.)
-- **Data:** BloodMNIST, DermaMNIST and PathMNIST from MedMNIST v2 (J. Yang et al., *Scientific Data* 10:41, 2023; ISBI 2021), CC BY 4.0,
+- **Data:** BloodMNIST, DermaMNIST, PathMNIST, OrganAMNIST and OCTMNIST from MedMNIST v2 (J. Yang et al., *Scientific Data* 10:41, 2023; ISBI 2021), CC BY 4.0 except DermaMNIST (CC BY-NC 4.0),
   based on A. Acevedo et al., *Data in Brief* 30:105474, 2020 (blood), HAM10000 (P. Tschandl et al., *Scientific Data* 5:180161, 2018; skin)
   and NCT-CRC-HE-100K (J. N. Kather et al., *PLOS Medicine* 16:e1002730, 2019; colon pathology). The images are not included in this repository.
   Not for clinical use.
