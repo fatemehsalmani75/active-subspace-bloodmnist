@@ -48,9 +48,10 @@ class Synthetic(torch.utils.data.Dataset):
 
 
 class Runner:
-    def __init__(self, out, smoke=False):
+    def __init__(self, out, smoke=False, models=None):
         self.out, self.smoke, self.device = Path(out), smoke, get_device()
-        (self.out / "models").mkdir(parents=True, exist_ok=True)
+        self.models = Path(models) if models else self.out / "models"   # weights; only the CSV rows are needed later
+        self.out.mkdir(parents=True, exist_ok=True); self.models.mkdir(parents=True, exist_ok=True)
         self.cfg = dict(CFG)
         if smoke:
             self.cfg.update(size=32, epochs=2, ft_epochs=1, max_train=96, refresh=3, n_attack=16, n_spectrum=32, uap_iter=1)
@@ -76,7 +77,7 @@ class Runner:
         return self._d
 
     def model(self, key, arch, nc, train_fn):
-        path = self.out / "models" / ("_".join(map(str, key)).replace(" ", "").replace("=", "") + ".pt")
+        path = self.models / ("_".join(map(str, key)).replace(" ", "").replace("=", "") + ".pt")
         m = build_model(arch, nc, self.cfg["size"])
         if path.exists():
             ck = torch.load(path, map_location="cpu"); m.load_state_dict(ck["state_dict"]); t = ck["time"]
@@ -229,10 +230,12 @@ def analyse(out):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--out", required=True)
+    ap.add_argument("--models", default=None,
+                    help="folder for model weights (default OUT/models); a local disk keeps Google Drive from filling up")
     ap.add_argument("--analyse", action="store_true"); ap.add_argument("--smoke", action="store_true")
     ap.add_argument("--part", choices=["A", "B", "both"], default="both"); z = ap.parse_args()
     if not z.analyse:
-        R = Runner(z.out, z.smoke)
+        R = Runner(z.out, z.smoke, z.models)
         if z.part in ("A", "both"): R.run("A", PART_A, DEFENSES)
         if z.part in ("B", "both"): R.run("B", PART_B, [f"{s} beta={b}" for s in SHIFTS for b in BETAS])
     analyse(z.out)
