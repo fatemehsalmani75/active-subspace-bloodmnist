@@ -35,3 +35,12 @@ The primary outcome of H1 and H2 is **SGD-UAP** fooling, because that attack nev
 A correlation is set to 0 if the fooling rates in a block are all equal. Each hypothesis is decided on its own, and all four outcomes are reported. Reported but not used for any decision:
 DeepFool-UAP fooling (Part A only, because it is the slowest attack), AS fooling in H1 and H2, and the fooling of each model by the perturbation built on its base model
 (a check for gradient masking).
+
+## Amendment (22 December 2026, after Part A and before Part B finished)
+
+Colab sessions end after a few hours, and the base weights of a block were sometimes lost with them. The base model was
+then trained again with the same seed, which on a GPU does not give identical weights. From now on every row records a
+fingerprint of its base model (`base id`), and a block whose base must be retrained is redone whole; its earlier rows are
+kept in `phase6_<part>_set_aside.csv` and not used. In Part A, block OCTMNIST VGG-19 seed 2 is known to mix two bases
+(its two trace-penalty models were trained after a disconnect); H1–H3 are reported with and without it. Older Part A rows
+have no fingerprint, so other mixed blocks cannot be ruled out. No hypothesis, threshold or test is changed.

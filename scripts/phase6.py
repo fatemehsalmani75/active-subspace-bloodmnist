@@ -48,10 +48,11 @@ class Synthetic(torch.utils.data.Dataset):
 
 
 class Runner:
-    def __init__(self, out, smoke=False, models=None):
+    def __init__(self, out, smoke=False, models=None, bases=None):
         self.out, self.smoke, self.device = Path(out), smoke, get_device()
         self.models = Path(models) if models else self.out / "models"   # weights; only the CSV rows are needed later
-        self.out.mkdir(parents=True, exist_ok=True); self.models.mkdir(parents=True, exist_ok=True)
+        self.bases = Path(bases) if bases else self.models                # base weights, kept across sessions if possible
+        for f in (self.out, self.models, self.bases): f.mkdir(parents=True, exist_ok=True)
         self.cfg = dict(CFG)
         if smoke:
             self.cfg.update(size=32, epochs=2, ft_epochs=1, max_train=96, refresh=3, n_attack=16, n_spectrum=32, uap_iter=1)
@@ -76,23 +77,30 @@ class Runner:
         self._name = name
         return self._d
 
-    def model(self, key, arch, nc, train_fn):
-        path = self.models / ("_".join(map(str, key)).replace(" ", "").replace("=", "") + ".pt")
+    def model(self, key, arch, nc, train_fn, folder=None):
+        """Load the model if its weights exist, else train and save it. Returns (model, train time, newly trained)."""
+        path = (folder or self.models) / ("_".join(map(str, key)).replace(" ", "").replace("=", "") + ".pt")
         m = build_model(arch, nc, self.cfg["size"])
-        if path.exists():
-            ck = torch.load(path, map_location="cpu"); m.load_state_dict(ck["state_dict"]); t = ck["time"]
-        else:
-            t0 = time.time(); m = train_fn(m); t = time.time() - t0
-            tmp = path.with_suffix(".tmp")
+        try:
+            ck = torch.load(path, map_location="cpu"); m.load_state_dict(ck["state_dict"])
+            return m.to(self.device).eval(), ck["time"], False
+        except Exception:      # missing, or a half-written file from an interrupted save
+            pass
+        t0 = time.time(); m = train_fn(m); t = time.time() - t0
+        tmp = path.with_suffix(".tmp")
+        try:
             torch.save({"state_dict": {k: v.cpu() for k, v in m.state_dict().items()}, "time": t}, tmp); os.replace(tmp, path)
-        return m.to(self.device).eval(), t
+        except OSError as e:   # e.g. a full Google Drive: the run goes on, the weights are just not kept
+            print(f"note: could not save {path.name} ({e}); continuing without it", flush=True)
+            tmp.unlink(missing_ok=True)
+        return m.to(self.device).eval(), t, True
 
     def base(self, ds, arch, seed):
         d = self.data(ds)
         def fn(m):
             set_seed(seed)
             return train_classifier(m, d["loader"], d["val"], epochs=self.cfg["epochs"], device=self.device, log=lambda *a: None)[0]
-        return self.model((ds, arch, "base", seed), arch, d["nc"], fn)
+        return self.model((ds, arch, "base", seed), arch, d["nc"], fn, folder=self.bases)
 
     def finetune(self, name, base, d, seed):
         c, m, quiet = self.cfg, copy.deepcopy(base), (lambda *a: None)
@@ -141,23 +149,42 @@ class Runner:
             if all((ds, arch, seed, n) in done for n in ["none (base)"] + names):
                 continue
             d = self.data(ds)
-            base, tb = self.base(ds, arch, seed)
+            base, tb, new_base = self.base(ds, arch, seed)
+            fp = base_fingerprint(base, d["Xte"])
+            mine = [r for r in rows if (r["dataset"], r["arch"], r["seed"]) == (ds, arch, seed)]
+            if new_base and mine:
+                # Every model of a block must come from the same base. The base weights of this block were lost
+                # (a disconnect), so its finished rows are set aside, not deleted, and the whole block is redone.
+                old = self.out / f"phase6_{part}_set_aside.csv"
+                pd.concat(([pd.read_csv(old)] if old.exists() else []) + [pd.DataFrame(mine)]).to_csv(old, index=False)
+                rows = [r for r in rows if r not in mine]
+                done = {(r["dataset"], r["arch"], r["seed"], r["model"]) for r in rows}
+                for f in self.models.glob(f"{ds}_{arch}_*_{seed}.pt"):
+                    if "_base_" not in f.name: f.unlink()
+                print(f"[{part}] {ds} {arch} s{seed}: base model retrained, so its {len(mine)} earlier rows were moved "
+                      f"to {old.name} and the block is redone", flush=True)
             base_copy = copy.deepcopy(base)
             row, v_base = self.measure(base, d, seed, with_uap=part == "A" and (ds, arch, seed, "none (base)") not in done)
             for name in ["none (base)"] + names:
                 if (ds, arch, seed, name) in done:
                     continue
                 if name != "none (base)":
-                    m, t = self.model((ds, arch, name, seed), arch, d["nc"], lambda _: self.finetune(name, base_copy, d, seed))
+                    m, t, _ = self.model((ds, arch, name, seed), arch, d["nc"], lambda _: self.finetune(name, base_copy, d, seed))
                     row, _ = self.measure(m, d, seed, v_base, with_uap=part == "A")
                     del m
                 else:
                     t = tb
-                rows.append({"dataset": ds, "arch": arch, "seed": seed, "model": name, "train time (s)": t, **row})
+                rows.append({"dataset": ds, "arch": arch, "seed": seed, "model": name, "base id": fp, "train time (s)": t, **row})
                 tmp = csv.with_suffix(".tmp"); pd.DataFrame(rows).to_csv(tmp, index=False); os.replace(tmp, csv)
                 print(f"[{part}] {ds} {arch} s{seed} {name}: acc {row['clean acc']:.3f} AS {row['AS fooling']:.3f} "
                       f"SGD {row['SGD-UAP fooling']:.3f} A {row['lambda1 active d4'] / row['lambda1 clean']:.1f}", flush=True)
                 if self.device.startswith("cuda"): torch.cuda.empty_cache()
+
+
+def base_fingerprint(m, X):
+    """Short hash of the base model's test predictions; all rows of a block must carry the same one."""
+    import hashlib
+    return hashlib.sha1(predict(m, X).cpu().numpy().astype("int8").tobytes()).hexdigest()[:10]
 
 
 # ---------- decision ----------
@@ -199,6 +226,12 @@ def analyse(out):
                      f"{int((d > 1e-9).sum())} up / {int((d < -1e-9).sum())} down, exact p = {p:.4f} -> {'MET' if dec[name] else 'NOT MET'}")
     dec["H3"] = w3 >= 0.8 * len(B)
     lines.append(f"H3 lower amplification after adversarial training: {w3}/{len(B)} blocks (need 80%) -> {'MET' if dec['H3'] else 'NOT MET'}")
+    # Sensitivity (protocol amendment of 22 Dec 2026): without the block known to mix two base models.
+    Bx = B[~((B.dataset == "octmnist") & (B.arch == "vgg19") & (B.seed == 2))]
+    for name, k in (("H1", "lambda1 clean"), ("H2", "lambda1 random d4")):
+        d = Bx[f"lambda1 active d4 | {t}"] - Bx[f"{k} | {t}"]
+        lines.append(f"  {name} without OCTMNIST VGG-19 seed 2: {d.mean():+.3f} over {len(d)} blocks, exact p = {signflip_p(d):.4f}")
+    lines.append(f"  H3 without it: {int((Bx['median A adv'] < Bx['median A non-adv']).sum())}/{len(Bx)} blocks")
     f = out / "phase6_B.csv"
     if f.exists():
         b, sel = pd.read_csv(f), []
@@ -232,10 +265,11 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("--out", required=True)
     ap.add_argument("--models", default=None,
                     help="folder for model weights (default OUT/models); a local disk keeps Google Drive from filling up")
+    ap.add_argument("--bases", default=None, help="folder for base-model weights (default: the --models folder)")
     ap.add_argument("--analyse", action="store_true"); ap.add_argument("--smoke", action="store_true")
     ap.add_argument("--part", choices=["A", "B", "both"], default="both"); z = ap.parse_args()
     if not z.analyse:
-        R = Runner(z.out, z.smoke, z.models)
+        R = Runner(z.out, z.smoke, z.models, z.bases)
         if z.part in ("A", "both"): R.run("A", PART_A, DEFENSES)
         if z.part in ("B", "both"): R.run("B", PART_B, [f"{s} beta={b}" for s in SHIFTS for b in BETAS])
     analyse(z.out)
